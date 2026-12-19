@@ -1,137 +1,153 @@
-#include "conversions.hpp"
-#include "common.hpp"
+#include <cerrno>
+#include <cstdlib>
 
-// Removes \n from the end of line
-void FIXLINE(char *s)
+#include "common.hpp"
+#include "conversions.hpp"
+
+namespace {
+
+const char *skip_delims(const char *p)
 {
-    int len = (int)strlen(s) - 1;
-    if (s[len] == '\n')
-        s[len] = 0;
+    while (*p == ' ' || *p == '\t' || *p == ',' || *p == '\r' || *p == '\n') {
+        ++p;
+    }
+    return p;
 }
 
-void convert_edgelist(std::string inputfile, Converter *converter)
+bool parse_next_vid(const char *&p, vid_t &out)
 {
-    FILE *inf = fopen(inputfile.c_str(), "r");
+    p = skip_delims(p);
+    if (*p == '\0') {
+        return false;
+    }
+    char *end = nullptr;
+    unsigned long val = std::strtoul(p, &end, 10);
+    if (end == p) {
+        return false;
+    }
+    out = static_cast<vid_t>(val);
+    p = end;
+    return true;
+}
+
+void convert_edgelist(const std::string &inputfile, Converter &converter)
+{
+    std::ifstream inf(inputfile);
+    if (!inf.is_open()) {
+        LOG(FATAL) << "Could not load: " << inputfile
+                   << ", error: " << std::strerror(errno);
+    }
+
+    LOG(INFO) << "Reading in edge list format!";
+    std::string line;
     size_t bytesread = 0;
     size_t linenum = 0;
-    if (inf == NULL) {
-        LOG(FATAL) << "Could not load:" << inputfile
-                   << ", error: " << strerror(errno) << std::endl;
-    }
 
-    LOG(INFO) << "Reading in edge list format!" << std::endl;
-    char s[1024];
-    while (fgets(s, 1024, inf) != NULL) {
-        linenum++;
+    while (std::getline(inf, line)) {
+        ++linenum;
+        bytesread += line.size() + 1;
         if (linenum % 10000000 == 0) {
             LOG(INFO) << "Read " << linenum << " lines, "
-                      << bytesread / 1024 / 1024. << " MB" << std::endl;
+                      << bytesread / 1024.0 / 1024.0 << " MB";
         }
-        FIXLINE(s);
-        bytesread += strlen(s);
-        if (s[0] == '#')
-            continue; // Comment
-        if (s[0] == '%')
-            continue; // Comment
 
-        char delims[] = "\t, ";
-        char *t;
-        t = strtok(s, delims);
-        if (t == NULL) {
-            LOG(FATAL) << "Input file is not in right format. "
-                       << "Expecting \"<from>\t<to>\". "
-                       << "Current line: \"" << s << "\"\n";
+        const char *p = skip_delims(line.c_str());
+        if (*p == '\0' || *p == '#' || *p == '%') {
+            continue;
         }
-        vid_t from = atoi(t);
-        t = strtok(NULL, delims);
-        if (t == NULL) {
+
+        vid_t from = 0;
+        vid_t to = 0;
+        if (!parse_next_vid(p, from) || !parse_next_vid(p, to)) {
             LOG(FATAL) << "Input file is not in right format. "
-                       << "Expecting \"<from>\t<to>\". "
-                       << "Current line: \"" << s << "\"\n";
+                       << "Expecting \"<from>\\t<to>\". "
+                       << "Current line " << linenum << ": \"" << line << "\"";
         }
-        vid_t to = atoi(t);
 
         if (from != to) {
-            converter->add_edge(from, to);
-            // converter->add_edge_raw(from, to);
+            converter.add_edge(from, to);
         }
     }
-    fclose(inf);
 }
 
-void convert_adjlist(std::string inputfile, Converter *converter)
+void convert_adjlist(const std::string &inputfile, Converter &converter)
 {
-    FILE *inf = fopen(inputfile.c_str(), "r");
-    if (inf == NULL) {
-        LOG(FATAL) << "Could not load:" << inputfile
-                   << " error: " << strerror(errno) << std::endl;
+    std::ifstream inf(inputfile);
+    if (!inf.is_open()) {
+        LOG(FATAL) << "Could not load: " << inputfile
+                   << ", error: " << std::strerror(errno);
     }
-    LOG(INFO) << "Reading in adjacency list format!" << std::endl;
 
-    int maxlen = 1000000000;
-    char *s = (char *)malloc(maxlen);
-
+    LOG(INFO) << "Reading in adjacency list format!";
+    std::string line;
     size_t bytesread = 0;
-
-    char delims[] = " \t";
     size_t linenum = 0;
     size_t lastlog = 0;
 
-    while (fgets(s, maxlen, inf) != NULL) {
-        linenum++;
+    while (std::getline(inf, line)) {
+        ++linenum;
+        bytesread += line.size() + 1;
         if (bytesread - lastlog >= 500000000) {
             LOG(INFO) << "Read " << linenum << " lines, "
-                      << bytesread / 1024 / 1024. << " MB" << std::endl;
+                      << bytesread / 1024.0 / 1024.0 << " MB";
             lastlog = bytesread;
         }
-        FIXLINE(s);
-        bytesread += strlen(s);
 
-        if (s[0] == '#')
-            continue; // Comment
-        if (s[0] == '%')
-            continue; // Comment
-        char *t = strtok(s, delims);
-        vid_t from = atoi(t);
-        t = strtok(NULL, delims);
-        if (t != NULL) {
-            vid_t num = atoi(t);
-            vid_t i = 0;
-            while ((t = strtok(NULL, delims)) != NULL) {
-                vid_t to = atoi(t);
-                if (from != to) {
-                    converter->add_edge(from, to);
-                    // converter->add_edge_raw(from, to);
-                }
-                i++;
+        const char *p = skip_delims(line.c_str());
+        if (*p == '\0' || *p == '#' || *p == '%') {
+            continue;
+        }
+
+        vid_t from = 0;
+        if (!parse_next_vid(p, from)) {
+            continue;
+        }
+
+        vid_t expected_num = 0;
+        if (!parse_next_vid(p, expected_num)) {
+            continue;
+        }
+
+        vid_t count = 0;
+        vid_t to = 0;
+        while (parse_next_vid(p, to)) {
+            if (from != to) {
+                converter.add_edge(from, to);
             }
-            if (num != i)
-                LOG(FATAL) << "Mismatch when reading adjacency list: " << num
-                           << " != " << i << " s: " << std::string(s)
-                           << " on line: " << linenum << std::endl;
+            ++count;
+        }
+        if (expected_num != count) {
+            LOG(FATAL) << "Mismatch when reading adjacency list: " << expected_num
+                       << " != " << count << " on line: " << linenum;
         }
     }
-    free(s);
-    fclose(inf);
+}
+
+} // namespace
+
+void convert(const std::string &basefilename,
+             const std::string &filetype,
+             Converter &converter)
+{
+    LOG(INFO) << "converting `" << basefilename << "'";
+    CHECK(!basefilename.empty()) << "empty file name";
+    if (converter.done()) {
+        LOG(INFO) << "skip";
+        return;
+    }
+    converter.init();
+    if (filetype == "adjlist") {
+        convert_adjlist(basefilename, converter);
+    } else if (filetype == "edgelist") {
+        convert_edgelist(basefilename, converter);
+    } else {
+        LOG(FATAL) << "unknown filetype: " << filetype;
+    }
+    converter.finalize();
 }
 
 void convert(std::string basefilename, Converter *converter)
 {
-    LOG(INFO) << "converting `" << basefilename << "'";
-    if (basefilename.empty())
-        LOG(FATAL) << "empty file name";
-    if (converter->done()) {
-        LOG(INFO) << "skip";
-        return;
-    }
-    converter->init();
-    if (FLAGS_filetype == "adjlist") {
-        convert_adjlist(basefilename, converter);
-    } else if (FLAGS_filetype == "edgelist") {
-        convert_edgelist(basefilename, converter);
-    } else {
-        LOG(FATAL) << "unknown filetype";
-    }
-    converter->finalize();
+    CHECK(converter != nullptr);
+    convert(basefilename, FLAGS_filetype, *converter);
 }
-

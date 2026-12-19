@@ -1,55 +1,51 @@
 #include "ne_graph.hpp"
 
-void graph_t::build(const std::vector<edge_t> &edges)
+void graph_t::build_impl(const std::vector<edge_t> &edges, bool reverse)
 {
-    if (edges.size() > nedges) {
-        neighbors = (uint40_t *)realloc(neighbors, sizeof(uint40_t) * edges.size());
+    if (num_vertices == 0 || edges.empty()) {
+        nedges = 0;
+        for (auto &adj : vdata) {
+            adj = adjlist_t();
+        }
+        return;
     }
-    
-    CHECK(neighbors) << "allocation failed";
+
+    if (edges.size() > nedges) {
+        uint40_t *new_buf = static_cast<uint40_t *>(
+            std::realloc(neighbors, sizeof(uint40_t) * edges.size()));
+        CHECK(new_buf != nullptr) << "allocation failed";
+        neighbors = new_buf;
+    }
     nedges = edges.size();
 
     std::vector<size_t> count(num_vertices, 0);
-    for (size_t i = 0; i < nedges; i++) {
+    for (size_t i = 0; i < nedges; ++i) {
         if (edges[i].valid()) {
-            count[edges[i].first]++;
+            vid_t key = reverse ? edges[i].second : edges[i].first;
+            ++count[key];
         }
     }
 
     vdata[0] = adjlist_t(neighbors);
-    for (vid_t v = 1; v < num_vertices; v++) {
-        count[v] += count[v-1];
-        vdata[v] = adjlist_t(neighbors + count[v-1]);
+    for (vid_t v = 1; v < num_vertices; ++v) {
+        count[v] += count[v - 1];
+        vdata[v] = adjlist_t(neighbors + count[v - 1]);
     }
-    for (size_t i = 0; i < edges.size(); i++) {
+
+    for (size_t i = 0; i < nedges; ++i) {
         if (edges[i].valid()) {
-            vdata[edges[i].first].push_back(i);
+            vid_t key = reverse ? edges[i].second : edges[i].first;
+            vdata[key].push_back(i);
         }
     }
 }
 
+void graph_t::build(const std::vector<edge_t> &edges)
+{
+    build_impl(edges, false);
+}
+
 void graph_t::build_reverse(const std::vector<edge_t> &edges)
 {
-    if (edges.size() > nedges)
-        neighbors = (uint40_t *)realloc(neighbors, sizeof(uint40_t) * edges.size());
-    CHECK(neighbors) << "allocation failed";
-    nedges = edges.size();
-
-    std::vector<size_t> count(num_vertices, 0);
-    for (size_t i = 0; i < nedges; i++) {
-        if (edges[i].valid()) {
-            count[edges[i].second]++;
-        }
-    }
-
-    vdata[0] = adjlist_t(neighbors);
-    for (vid_t v = 1; v < num_vertices; v++) {
-        count[v] += count[v - 1];
-        vdata[v] = adjlist_t(neighbors + count[v - 1]);
-    }
-    for (size_t i = 0; i < edges.size(); i++) {
-        if (edges[i].valid()) {
-            vdata[edges[i].second].push_back(i);
-        }
-    }
+    build_impl(edges, true);
 }

@@ -2,7 +2,6 @@
 #define VERTEX2EDGEPART_HPP
 
 #include <random>
-#include <boost/unordered_map.hpp>
 
 #include "dense_bitset.hpp"
 #include "part_writer.hpp"
@@ -21,9 +20,9 @@ private:
     off_t filesize;
 
     std::vector<bid_t> vertex2bucket; // maps vertex id to partition id
-    vid_t assigned_vertices;
+    vid_t assigned_vertices = 0;
 
-    eid_t curr_edge_cnt;
+    eid_t curr_edge_cnt = 0;
 
     std::unique_ptr<EdgepartWriterBase<vid_t, bid_t>> writer = nullptr;
     // EdgepartWriterOnefile<vid_t, bid_t> writer;

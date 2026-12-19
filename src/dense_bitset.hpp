@@ -1,10 +1,66 @@
 #ifndef DENSE_BITSET_HPP
 #define DENSE_BITSET_HPP
 
+#include <cstdlib>
+#include <iterator>
+#include <utility>
+
 #include "common.hpp"
+
 class dense_bitset
 {
-  public:
+private:
+    using word_t = uint64_t;
+    static constexpr size_t kWordBits = 64;
+
+    static inline size_t popcount_word(word_t w)
+    {
+        return static_cast<size_t>(__builtin_popcountll(w));
+    }
+
+    static inline size_t ctz_word(word_t w)
+    {
+        return static_cast<size_t>(__builtin_ctzll(w));
+    }
+
+    static inline void bit_to_pos(size_t b, size_t &arrpos, size_t &bitpos)
+    {
+        arrpos = b / kWordBits;
+        bitpos = b & (kWordBits - 1);
+    }
+
+    // Returns 0 on failure
+    inline size_t next_bit_in_block(size_t b, word_t block) const
+    {
+        const word_t below_selected_bit =
+            ~word_t(0) - (((word_t(1) << b) - 1) | (word_t(1) << b));
+        const word_t x = block & below_selected_bit;
+        return x == 0 ? 0 : ctz_word(x);
+    }
+
+    // Returns 0 on failure
+    inline size_t first_bit_in_block(word_t block) const
+    {
+        return block == 0 ? 0 : ctz_word(block);
+    }
+
+    void fix_trailing_bits()
+    {
+        if (arrlen == 0) {
+            return;
+        }
+        const size_t lastbits = len % kWordBits;
+        if (lastbits == 0) {
+            return;
+        }
+        array[arrlen - 1] &= ((word_t(1) << lastbits) - 1);
+    }
+
+    word_t *array;
+    size_t len;
+    size_t arrlen;
+
+public:
     /// Constructs a bitset of 0 length
     dense_bitset() : array(nullptr), len(0), arrlen(0) {}
 
@@ -15,79 +71,110 @@ class dense_bitset
         clear();
     }
 
-    /// Make a copy of the bitset db
-    dense_bitset(const dense_bitset &db)
+    /// Copy constructor
+    dense_bitset(const dense_bitset &db) : array(nullptr), len(0), arrlen(0)
     {
-        array = nullptr;
-        len = 0;
-        arrlen = 0;
         *this = db;
     }
 
-    /// destructor
-    ~dense_bitset() { free(array); }
+    /// Move constructor
+    dense_bitset(dense_bitset &&other) noexcept
+        : array(std::exchange(other.array, nullptr)),
+          len(std::exchange(other.len, 0)),
+          arrlen(std::exchange(other.arrlen, 0))
+    {
+    }
 
-    /// Make a copy of the bitset db
+    /// Destructor
+    ~dense_bitset() { std::free(array); }
+
+    /// Copy assignment
     inline dense_bitset &operator=(const dense_bitset &db)
     {
+        if (this == &db) {
+            return *this;
+        }
         resize(db.size());
-        len = db.len;
-        arrlen = db.arrlen;
-        memcpy(array, db.array, sizeof(size_t) * arrlen);
+        if (arrlen > 0) {
+            std::memcpy(array, db.array, sizeof(word_t) * arrlen);
+        }
         return *this;
     }
 
-    /** Resizes the current bitset to hold n bits.
-    Existing bits will not be changed. If the array size is increased,
-    the value of the new bits are undefined.
+    /// Move assignment
+    inline dense_bitset &operator=(dense_bitset &&other) noexcept
+    {
+        if (this != &other) {
+            std::free(array);
+            array = std::exchange(other.array, nullptr);
+            len = std::exchange(other.len, 0);
+            arrlen = std::exchange(other.arrlen, 0);
+        }
+        return *this;
+    }
 
-    \Warning When shirnking, the current implementation may still leave the
-    "deleted" bits in place which will mess up the popcount.
-    */
+    friend void swap(dense_bitset &a, dense_bitset &b) noexcept
+    {
+        using std::swap;
+        swap(a.array, b.array);
+        swap(a.len, b.len);
+        swap(a.arrlen, b.arrlen);
+    }
+
+    /** Resizes the current bitset to hold n bits.
+     *  Existing bits in [0, min(old_n, n)) are preserved; new bits are zeroed.
+     */
     inline void resize(size_t n)
     {
         len = n;
-        // need len bits
-        size_t prev_arrlen = arrlen;
-        arrlen = (n / (sizeof(size_t) * 8)) + (n % (sizeof(size_t) * 8) > 0);
-        array = (size_t *)realloc(array, sizeof(size_t) * arrlen);
-        // this zeros the remainder of the block after the last bit
-        fix_trailing_bits();
-        // if we grew, we need to zero all new blocks
-        if (arrlen > prev_arrlen) {
-            for (size_t i = prev_arrlen; i < arrlen; ++i) {
-                array[i] = 0;
-            }
+        const size_t prev_arrlen = arrlen;
+        arrlen = (n + kWordBits - 1) / kWordBits;
+        if (arrlen == 0) {
+            std::free(array);
+            array = nullptr;
+            return;
         }
+        word_t *new_array =
+            static_cast<word_t *>(std::realloc(array, sizeof(word_t) * arrlen));
+        CHECK(new_array != nullptr) << "dense_bitset allocation failed";
+        array = new_array;
+        if (arrlen > prev_arrlen) {
+            std::memset(array + prev_arrlen, 0, sizeof(word_t) * (arrlen - prev_arrlen));
+        }
+        fix_trailing_bits();
     }
 
     /// Sets all bits to 0
     inline void clear()
     {
-        for (size_t i = 0; i < arrlen; ++i)
-            array[i] = 0;
+        if (arrlen > 0) {
+            std::memset(array, 0, sizeof(word_t) * arrlen);
+        }
     }
 
     inline bool empty() const
     {
-        for (size_t i = 0; i < arrlen; ++i)
-            if (array[i])
+        for (size_t i = 0; i < arrlen; ++i) {
+            if (array[i]) {
                 return false;
+            }
+        }
         return true;
     }
 
     /// Sets all bits to 1
     inline void fill()
     {
-        for (size_t i = 0; i < arrlen; ++i)
-            array[i] = (size_t)-1;
+        for (size_t i = 0; i < arrlen; ++i) {
+            array[i] = ~word_t(0);
+        }
         fix_trailing_bits();
     }
 
     /// Prefetches the word containing the bit b
     inline void prefetch(size_t b) const
     {
-        __builtin_prefetch(&(array[b / (8 * sizeof(size_t))]));
+        __builtin_prefetch(&(array[b / kWordBits]));
     }
 
     /// Returns the value of the bit b
@@ -95,189 +182,147 @@ class dense_bitset
     {
         size_t arrpos, bitpos;
         bit_to_pos(b, arrpos, bitpos);
-        return array[arrpos] & (size_t(1) << size_t(bitpos));
+        return (array[arrpos] & (word_t(1) << bitpos)) != 0;
     }
 
-    //! Atomically sets the bit at position b to true returning the old value
+    /// Atomically sets the bit at position b to true returning the old value
     inline bool set_bit(size_t b)
     {
-        // use CAS to set the bit
         size_t arrpos, bitpos;
         bit_to_pos(b, arrpos, bitpos);
-        const size_t mask(size_t(1) << size_t(bitpos));
-        return __sync_fetch_and_or(array + arrpos, mask) & mask;
+        const word_t mask = word_t(1) << bitpos;
+        return (__sync_fetch_and_or(array + arrpos, mask) & mask) != 0;
     }
 
-    //! Atomically xors a bit with 1
+    /// Atomically xors a bit with 1
     inline bool xor_bit(size_t b)
     {
-        // use CAS to set the bit
         size_t arrpos, bitpos;
         bit_to_pos(b, arrpos, bitpos);
-        const size_t mask(size_t(1) << size_t(bitpos));
-        return __sync_fetch_and_xor(array + arrpos, mask) & mask;
+        const word_t mask = word_t(1) << bitpos;
+        return (__sync_fetch_and_xor(array + arrpos, mask) & mask) != 0;
     }
 
-    //! Returns the value of the word containing the bit b
-    inline size_t containing_word(size_t b)
+    /// Returns the value of the word containing the bit b
+    inline word_t containing_word(size_t b) const
     {
         size_t arrpos, bitpos;
         bit_to_pos(b, arrpos, bitpos);
         return array[arrpos];
     }
 
-    //! Returns the value of the word containing the bit b
-    inline size_t get_containing_word_and_zero(size_t b)
+    /// Atomically returns the value of the word containing bit b and zeroes it
+    inline word_t get_containing_word_and_zero(size_t b)
     {
         size_t arrpos, bitpos;
         bit_to_pos(b, arrpos, bitpos);
-        return __sync_lock_test_and_set(&array[arrpos], size_t(0));
+        return __sync_lock_test_and_set(&array[arrpos], word_t(0));
     }
 
-    /**
-     * \brief Transfers approximately b bits from another bitset to this bitset
-     *
-     * "Moves" at least b bits from the other bitset to this bitset
-     * starting from the given position.
-     * At return, b will contain the actual number of bits moved,
-     * and start will point to the end of the transfered region.
-     *
-     * Semantically what this accomplishes is something like:
-     *
-     * \code
-     * idx = start;
-     * if other.get_bit(idx) == false {
-     *    idx = next true bit after idx in other (with loop around)
-     * }
-     * for(transferred = 0; transferred < b; transferred++) {
-     *    other.clear_bit(idx);
-     *    this->set_bit(idx);
-     *    idx = next true bit after idx in other.
-     *    if no more bits, return
-     * }
-     * \endcode
-     * However, the implementation here may transfer more than b bits.
-     * ( up to b + 2 * wordsize_in_bits )
-     */
-    inline void transfer_approximate_unsafe(dense_bitset &other, size_t &start,
-                                            size_t &b)
+    inline void transfer_approximate_unsafe(dense_bitset &other, size_t &start, size_t &b)
     {
-        // must be identical in length
         CHECK_EQ(other.len, len);
         CHECK_EQ(other.arrlen, arrlen);
+        if (arrlen == 0) {
+            b = 0;
+            return;
+        }
         size_t arrpos, bitpos;
         bit_to_pos(start, arrpos, bitpos);
-        size_t initial_arrpos = arrpos;
-        if (arrpos >= arrlen)
+        if (arrpos >= arrlen) {
             arrpos = 0;
-        // ok. we will only look at arrpos
+        }
+        const size_t initial_arrpos = arrpos;
         size_t transferred = 0;
         while (transferred < b) {
             if (other.array[arrpos] > 0) {
-                transferred += __builtin_popcountl(other.array[arrpos]);
+                transferred += popcount_word(other.array[arrpos]);
                 array[arrpos] |= other.array[arrpos];
                 other.array[arrpos] = 0;
             }
             ++arrpos;
-            if (arrpos >= other.arrlen)
+            if (arrpos >= other.arrlen) {
                 arrpos = 0;
-            else if (arrpos == initial_arrpos)
+            }
+            if (arrpos == initial_arrpos) {
                 break;
+            }
         }
-        start = 8 * sizeof(size_t) * arrpos;
+        start = kWordBits * arrpos;
         b = transferred;
     }
 
-    /** Set the bit at position b to true returning the old value.
-        Unlike set_bit(), this uses a non-atomic set which is faster,
-        but is unsafe if accessed by multiple threads.
-    */
+    /// Non-atomic fast set_bit returning the old value
     inline bool set_bit_unsync(size_t b)
     {
-        // use CAS to set the bit
         size_t arrpos, bitpos;
         bit_to_pos(b, arrpos, bitpos);
-        const size_t mask(size_t(1) << size_t(bitpos));
-        bool ret = array[arrpos] & mask;
+        const word_t mask = word_t(1) << bitpos;
+        const bool ret = (array[arrpos] & mask) != 0;
         array[arrpos] |= mask;
         return ret;
     }
 
-    //! Atomically sets the state of the bit to the new value returning the old
-    //value
+    /// Atomically sets bit b to value returning the old value
     inline bool set(size_t b, bool value)
     {
-        if (value)
-            return set_bit(b);
-        else
-            return clear_bit(b);
+        return value ? set_bit(b) : clear_bit(b);
     }
 
-    /** Set the state of the bit returning the old value.
-      This version uses a non-atomic set which is faster, but
-      is unsafe if accessed by multiple threads.
-    */
+    /// Non-atomic set bit b to value returning the old value
     inline bool set_unsync(size_t b, bool value)
     {
-        if (value)
-            return set_bit_unsync(b);
-        else
-            return clear_bit_unsync(b);
+        return value ? set_bit_unsync(b) : clear_bit_unsync(b);
     }
 
-    //! Atomically set the bit at b to false returning the old value
+    /// Atomically clears bit b returning the old value
     inline bool clear_bit(size_t b)
     {
-        // use CAS to set the bit
         size_t arrpos, bitpos;
         bit_to_pos(b, arrpos, bitpos);
-        const size_t test_mask(size_t(1) << size_t(bitpos));
-        const size_t clear_mask(~test_mask);
-        return __sync_fetch_and_and(array + arrpos, clear_mask) & test_mask;
+        const word_t test_mask = word_t(1) << bitpos;
+        const word_t clear_mask = ~test_mask;
+        return (__sync_fetch_and_and(array + arrpos, clear_mask) & test_mask) != 0;
     }
 
-    /** Clears the state of the bit returning the old value.
-      This version uses a non-atomic set which is faster, but
-      is unsafe if accessed by multiple threads.
-    */
+    /// Non-atomic clear_bit returning the old value
     inline bool clear_bit_unsync(size_t b)
     {
-        // use CAS to set the bit
         size_t arrpos, bitpos;
         bit_to_pos(b, arrpos, bitpos);
-        const size_t test_mask(size_t(1) << size_t(bitpos));
-        const size_t clear_mask(~test_mask);
-        bool ret = array[arrpos] & test_mask;
-        array[arrpos] &= clear_mask;
+        const word_t test_mask = word_t(1) << bitpos;
+        const bool ret = (array[arrpos] & test_mask) != 0;
+        array[arrpos] &= ~test_mask;
         return ret;
     }
 
     struct bit_pos_iterator {
-        typedef std::input_iterator_tag iterator_category;
-        typedef size_t value_type;
-        typedef size_t difference_type;
-        typedef const size_t reference;
-        typedef const size_t *pointer;
+        using iterator_category = std::input_iterator_tag;
+        using value_type = size_t;
+        using difference_type = ptrdiff_t;
+        using reference = const size_t;
+        using pointer = const size_t *;
+
         size_t pos;
         const dense_bitset *db;
-        bit_pos_iterator() : pos(-1), db(nullptr) {}
-        bit_pos_iterator(const dense_bitset *const db, size_t pos)
-            : pos(pos), db(db)
-        {
-        }
+
+        bit_pos_iterator() : pos(static_cast<size_t>(-1)), db(nullptr) {}
+        bit_pos_iterator(const dense_bitset *db, size_t pos) : pos(pos), db(db) {}
 
         size_t operator*() const { return pos; }
         size_t operator++()
         {
-            if (db->next_bit(pos) == false)
-                pos = (size_t)(-1);
+            if (!db->next_bit(pos)) {
+                pos = static_cast<size_t>(-1);
+            }
             return pos;
         }
         size_t operator++(int)
         {
             size_t prevpos = pos;
-            if (db->next_bit(pos) == false)
-                pos = (size_t)(-1);
+            if (!db->next_bit(pos)) {
+                pos = static_cast<size_t>(-1);
+            }
             return prevpos;
         }
         bool operator==(const bit_pos_iterator &other) const
@@ -292,90 +337,120 @@ class dense_bitset
         }
     };
 
-    typedef bit_pos_iterator iterator;
-    typedef bit_pos_iterator const_iterator;
+    using iterator = bit_pos_iterator;
+    using const_iterator = bit_pos_iterator;
 
     bit_pos_iterator begin() const
     {
         size_t pos;
-        if (first_bit(pos) == false)
-            pos = size_t(-1);
+        if (!first_bit(pos)) {
+            pos = static_cast<size_t>(-1);
+        }
         return bit_pos_iterator(this, pos);
     }
 
     bit_pos_iterator end() const
     {
-        return bit_pos_iterator(this, (size_t)(-1));
+        return bit_pos_iterator(this, static_cast<size_t>(-1));
     }
 
-    /** Returns true with b containing the position of the
-        first bit set to true.
-        If such a bit does not exist, this function returns false.
-    */
     inline bool first_bit(size_t &b) const
     {
         for (size_t i = 0; i < arrlen; ++i) {
             if (array[i]) {
-                b = (size_t)(i * (sizeof(size_t) * 8)) +
-                    first_bit_in_block(array[i]);
+                b = i * kWordBits + first_bit_in_block(array[i]);
                 return true;
             }
         }
         return false;
     }
 
-    /** Returns true with b containing the position of the
-        first bit set to false.
-        If such a bit does not exist, this function returns false.
-    */
     inline bool first_zero_bit(size_t &b) const
     {
         for (size_t i = 0; i < arrlen; ++i) {
             if (~array[i]) {
-                b = (size_t)(i * (sizeof(size_t) * 8)) +
-                    first_bit_in_block(~array[i]);
+                size_t candidate = i * kWordBits + first_bit_in_block(~array[i]);
+                if (candidate < len) {
+                    b = candidate;
+                    return true;
+                }
+                return false;
+            }
+        }
+        return false;
+    }
+
+    inline bool next_bit(size_t &b) const
+    {
+        size_t arrpos, bitpos;
+        bit_to_pos(b, arrpos, bitpos);
+        bitpos = next_bit_in_block(bitpos, array[arrpos]);
+        if (bitpos != 0) {
+            b = arrpos * kWordBits + bitpos;
+            return true;
+        }
+        for (size_t i = arrpos + 1; i < arrlen; ++i) {
+            if (array[i]) {
+                b = i * kWordBits + first_bit_in_block(array[i]);
                 return true;
             }
         }
         return false;
     }
 
-    /** Where b is a bit index, this function will return in b,
-        the position of the next bit set to true, and return true.
-        If all bits after b are false, this function returns false.
-    */
-    inline bool next_bit(size_t &b) const
-    {
-        size_t arrpos, bitpos;
-        bit_to_pos(b, arrpos, bitpos);
-        // try to find the next bit in this block
-        bitpos = next_bit_in_block(bitpos, array[arrpos]);
-        if (bitpos != 0) {
-            b = (size_t)(arrpos * (sizeof(size_t) * 8)) + bitpos;
-            return true;
-        } else {
-            // we have to loop through the rest of the array
-            for (size_t i = arrpos + 1; i < arrlen; ++i) {
-                if (array[i]) {
-                    b = (size_t)(i * (sizeof(size_t) * 8)) +
-                        first_bit_in_block(array[i]);
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    ///  Returns the number of bits in this bitset
     inline size_t size() const { return len; }
 
     size_t popcount() const
     {
         size_t ret = 0;
         for (size_t i = 0; i < arrlen; ++i) {
-            ret += __builtin_popcountl(array[i]);
+            ret += popcount_word(array[i]);
         }
         return ret;
+    }
+
+    /// Computes popcount(*this | other) without allocating a temporary bitset.
+    size_t union_popcount(const dense_bitset &other) const
+    {
+        CHECK_EQ(len, other.len);
+        size_t ret = 0;
+        for (size_t i = 0; i < arrlen; ++i) {
+            ret += popcount_word(array[i] | other.array[i]);
+        }
+        return ret;
+    }
+
+    /// Performs (*this |= other) in-place, reporting whether they intersected
+    /// and returning the resulting popcount.
+    size_t union_with(const dense_bitset &other, bool &has_intersection)
+    {
+        CHECK_EQ(len, other.len);
+        has_intersection = false;
+        size_t ret = 0;
+        for (size_t i = 0; i < arrlen; ++i) {
+            if ((array[i] & other.array[i]) != 0) {
+                has_intersection = true;
+            }
+            array[i] |= other.array[i];
+            ret += popcount_word(array[i]);
+        }
+        return ret;
+    }
+
+    bool operator==(const dense_bitset &other) const
+    {
+        if (len != other.len) {
+            return false;
+        }
+        if (arrlen == 0) {
+            return true;
+        }
+        return std::memcmp(array, other.array, sizeof(word_t) * arrlen) == 0;
+    }
+
+    bool operator!=(const dense_bitset &other) const
+    {
+        return !(*this == other);
     }
 
     dense_bitset operator&(const dense_bitset &other) const
@@ -403,7 +478,7 @@ class dense_bitset
         CHECK_EQ(size(), other.size());
         dense_bitset ret(size());
         for (size_t i = 0; i < arrlen; ++i) {
-            ret.array[i] = array[i] - (array[i] & other.array[i]);
+            ret.array[i] = array[i] & ~other.array[i];
         }
         return ret;
     }
@@ -430,7 +505,7 @@ class dense_bitset
     {
         CHECK_EQ(size(), other.size());
         for (size_t i = 0; i < arrlen; ++i) {
-            array[i] = array[i] - (array[i] & other.array[i]);
+            array[i] &= ~other.array[i];
         }
         return *this;
     }
@@ -442,50 +517,6 @@ class dense_bitset
         }
         fix_trailing_bits();
     }
-
-  private:
-    inline static void bit_to_pos(size_t b, size_t &arrpos, size_t &bitpos)
-    {
-        // the compiler better optimize this...
-        arrpos = b / (8 * sizeof(size_t));
-        bitpos = b & (8 * sizeof(size_t) - 1);
-    }
-
-    // returns 0 on failure
-    inline size_t next_bit_in_block(const size_t &b, const size_t &block) const
-    {
-        size_t belowselectedbit =
-            size_t(-1) - (((size_t(1) << b) - 1) | (size_t(1) << b));
-        size_t x = block & belowselectedbit;
-        if (x == 0)
-            return 0;
-        else
-            return (size_t)__builtin_ctzl(x);
-    }
-
-    // returns 0 on failure
-    inline size_t first_bit_in_block(const size_t &block) const
-    {
-        if (block == 0)
-            return 0;
-        else
-            return (size_t)__builtin_ctzl(block);
-    }
-
-    void fix_trailing_bits()
-    {
-        // how many bits are in the last block
-        size_t lastbits = len % (8 * sizeof(size_t));
-        if (lastbits == 0)
-            return;
-        array[arrlen - 1] &= ((size_t(1) << lastbits) - 1);
-    }
-
-    size_t *array;
-    size_t len;
-    size_t arrlen;
-
-    template <int len> friend class fixed_dense_bitset;
 };
 
 #endif

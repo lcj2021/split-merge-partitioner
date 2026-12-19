@@ -16,9 +16,10 @@ class PartitionerBase
 public:
     Timer total_time;
     Timer partition_time;
-    vid_t num_vertices;
-    eid_t num_edges;
-    bid_t num_partitions;
+    vid_t num_vertices = 0;
+    eid_t num_edges = 0;
+    bid_t num_partitions = 0;
+    virtual ~PartitionerBase() = default;
     virtual void split() = 0;        
     virtual void calculate_stats(bool called_by_fsm) = 0;        
 };
@@ -44,9 +45,9 @@ public:
             num_bucket_vertices[b] = is_boundarys[b].popcount();
         }
         vid_t max_part_vertice_cnt = *std::max_element(num_bucket_vertices.begin(), num_bucket_vertices.end());
-        vid_t all_part_vertice_cnt = accumulate(num_bucket_vertices.begin(), num_bucket_vertices.end(), (vid_t)0);
+        uint64_t all_part_vertice_cnt = std::accumulate(num_bucket_vertices.begin(), num_bucket_vertices.end(), uint64_t{0});
         eid_t max_part_edge_cnt = *std::max_element(occupied.begin(), occupied.end());
-        eid_t all_part_edge_cnt = accumulate(occupied.begin(), occupied.end(), (eid_t)0);
+        eid_t all_part_edge_cnt = std::accumulate(occupied.begin(), occupied.end(), eid_t{0});
 
         for (bid_t b = 0; b < num_partitions; ++b) {
             LOG(INFO) << "Bucket_info: " << (uint32_t)b
@@ -114,9 +115,9 @@ public:
             total_cut_edges += occupied[b];
         }
         vid_t max_part_vertice_cnt = *std::max_element(num_bucket_vertices.begin(), num_bucket_vertices.end());
-        vid_t all_part_vertice_cnt = accumulate(num_bucket_vertices.begin(), num_bucket_vertices.end(), (vid_t)0);
+        uint64_t all_part_vertice_cnt = std::accumulate(num_bucket_vertices.begin(), num_bucket_vertices.end(), uint64_t{0});
         eid_t max_part_edge_cnt = *std::max_element(occupied.begin(), occupied.end());
-        eid_t all_part_edge_cnt = accumulate(occupied.begin(), occupied.end(), (eid_t)0);
+        eid_t all_part_edge_cnt = std::accumulate(occupied.begin(), occupied.end(), eid_t{0});
 
         for (bid_t b = 0; b < num_partitions; ++b) 
             LOG(INFO) << "Bucket_info: " << (uint32_t)b
