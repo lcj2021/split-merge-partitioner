@@ -91,18 +91,17 @@ std::unique_ptr<PartitionerBase> create_partitioner(const PartitionConfig &cfg)
     if (method == "hybrid") {
         return std::make_unique<HybridPartitioner>(run_cfg);
     }
-    // Unmigrated vertex partitioners & format converters (migrated in PR 4)
     if (method == "fennel") {
-        return std::make_unique<FennelPartitioner<adj_t>>(FLAGS_filename, false);
+        return std::make_unique<FennelPartitioner>(run_cfg);
     }
     if (method == "bpart") {
-        return std::make_unique<BPartPartitioner<adj_t>>(FLAGS_filename, false);
+        return std::make_unique<BPartPartitioner>(run_cfg);
     }
     if (method == "e2a") {
-        return std::make_unique<Edgelist2Adjlist>(FLAGS_filename);
+        return std::make_unique<Edgelist2Adjlist>(run_cfg);
     }
     if (cfg.is_v2e_method()) {
-        return std::make_unique<Vertex2EdgePart>(FLAGS_filename, false);
+        return std::make_unique<Vertex2EdgePart>(cfg);
     }
 
     LOG(FATAL) << "Unknown partition method: " << cfg.method;

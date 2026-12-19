@@ -22,14 +22,21 @@ A `good` partition result should minimize the `yellow` vertice ratio and try to 
 
 ## Compile
 
-cmake, glog, gflags, boost are required
+cmake, glog, gflags are required
 
-`sudo apt-get install libgoogle-glog-dev libgflags-dev libboost-all-dev`
+`sudo apt-get install libgoogle-glog-dev libgflags-dev`
 
 ```sh
-mkdir build 
+mkdir build
 cd build
 cmake ..
+make -j4
+```
+
+By default `bid_t` uses `uint16_t` (up to 65,534 partitions). For ultra-large graphs where minimizing memory footprint is critical (and `p * k < 255`), build with compact 8-bit partition IDs:
+
+```sh
+cmake -DFSM_COMPACT_BID=ON ..
 make -j4
 ```
 
@@ -40,37 +47,37 @@ make -j4
 Run with FSM-H (HEP-100) k=2, p=32
 
 ```shell
-.main -p 32 -k 2 -method fsm_hep -hdf 100 -filename ....dataset...
+./main -p 32 -k 2 -method fsm_hep -hdf 100 -filename ....dataset...
 ```
 
 Run with FSM-N (NE) k=2, p=32
 
 ```shell
-.main -p 32 -k 2 -method fsm_ne -filename ....dataset...
+./main -p 32 -k 2 -method fsm_ne -filename ....dataset...
 ```
 
 ### Prioritize Vertex Balance
 
 ```shell
-# -write true must be set
-.main -p 8 -method fennel -filename ....datasethollywood-2011.txt -write true
+# -write onefile must be set to emit the vertex partition file
+./main -p 8 -method fennel -filename ....datasethollywood-2011.txt -write onefile
 
-.main -p 8 -method e2a -filename ....datasethollywood-2011.txt
+./main -p 8 -method e2a -filename ....datasethollywood-2011.txt
 
-.main -p 8 -method v2e_fennel -filename ....datasethollywood-2011.txt
+./main -p 8 -method v2e_fennel -filename ....datasethollywood-2011.txt
 ```
 
 ### Partition with METIS
 
 ```shell
-.main -method e2a -filename ....datasethollywood-2011.txt
+./main -method e2a -filename ....datasethollywood-2011.txt
 gpmetis ....datasethollywood-2011.txt.adjlist 8 -objtype=vol
 mv ....datasethollywood-2011.txt.adjlist.part.8 ....datasethollywood-2011.txt.vertexpart.metis.8
-.main -method v2e_metis -p 8 -filename ....datasethollywood-2011.txt
+./main -method v2e_metis -p 8 -filename ....datasethollywood-2011.txt
 ```
 
 
-If you want to write the partition, please add `-write true` to the command.
+If you want to write the partition result, add `-write onefile` or `-write multifile` to the command (default: `-write none`).
 
 If you want to merge with Fast Merge, please add `-fastmerge true` to the command.
 

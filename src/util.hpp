@@ -56,17 +56,6 @@ inline std::string edge_partitioned_name(const PartitionConfig &cfg)
     return ret;
 }
 
-inline std::string edge_partitioned_name(const std::string &basefilename)
-{
-    PartitionConfig cfg;
-    cfg.filename = basefilename;
-    cfg.method = FLAGS_method;
-    cfg.p = FLAGS_p;
-    cfg.k = FLAGS_k;
-    cfg.hdf = FLAGS_hdf;
-    return edge_partitioned_name(cfg);
-}
-
 inline std::string vertex_partitioned_name(const std::string &basefilename,
                                            const std::string &method,
                                            int32_t num_parts)
@@ -77,11 +66,6 @@ inline std::string vertex_partitioned_name(const std::string &basefilename,
 inline std::string vertex_partitioned_name(const PartitionConfig &cfg)
 {
     return vertex_partitioned_name(cfg.filename, cfg.method, cfg.p);
-}
-
-inline std::string vertex_partitioned_name(const std::string &basefilename)
-{
-    return vertex_partitioned_name(basefilename, FLAGS_method, FLAGS_p);
 }
 
 inline bool is_exists(const std::string &name)

@@ -107,6 +107,34 @@ eid_t EdgePartitioner::for_each_assigned_edge(
     return num_edges;
 }
 
+void VertexPartitioner::init_vertex_partitioner()
+{
+    std::ifstream fin = open_binary_graph();
+    num_partitions = static_cast<bid_t>(config.p);
+
+    occupied.assign(num_partitions, 0);
+    is_boundarys.assign(num_partitions, dense_bitset(num_vertices));
+
+    LOG(INFO) << "constructing...";
+    load_degrees(degrees);
+    graph.resize(num_vertices);
+    graph.stream_build(fin, num_edges, degrees);
+}
+
+std::pair<vid_t, vid_t> VertexPartitioner::overlap_partition_vertex(
+    vid_t vid, size_t bucket_id) const
+{
+    const auto &neighbors = graph[vid];
+    vid_t overlap = 0;
+    const vid_t neighbors_cnt = neighbors.size();
+    for (vid_t i = 0; i < neighbors_cnt; ++i) {
+        if (is_boundarys[bucket_id].get(neighbors[i].vid)) {
+            ++overlap;
+        }
+    }
+    return {overlap, neighbors_cnt};
+}
+
 void VertexPartitioner::calculate_stats()
 {
     PartitionStats stats =
