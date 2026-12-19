@@ -1,7 +1,9 @@
 #ifndef VERTEX2EDGEPART_HPP
 #define VERTEX2EDGEPART_HPP
 
+#include <memory>
 #include <random>
+#include <unordered_map>
 
 #include "dense_bitset.hpp"
 #include "part_writer.hpp"
