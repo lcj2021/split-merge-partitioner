@@ -1,3 +1,5 @@
+#include <cassert>
+
 #include "hybridbl_partitioner.hpp"
 #include "conversions.hpp"
 
