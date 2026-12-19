@@ -1,50 +1,53 @@
 cmake_minimum_required(VERSION 3.12)
-project (FSM_partitioner)
+project(FSM_partitioner LANGUAGES CXX)
 
-set(CMAKE_VERBOSE_MAKEFILE off)
+set(CMAKE_VERBOSE_MAKEFILE OFF)
 set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-set(CONDA_PREFIX $ENV{CONDA_PREFIX})
-message(STATUS "Conda prefix: ${CONDA_PREFIX}")
+option(FSM_COMPACT_BID "Use uint8_t for partition IDs (max 254 partitions) to minimize memory on huge graphs" OFF)
+if(FSM_COMPACT_BID)
+    add_compile_definitions(FSM_USE_UINT8_BID)
+    message(STATUS "Partition ID type (bid_t): uint8_t (FSM_COMPACT_BID=ON)")
+else()
+    message(STATUS "Partition ID type (bid_t): uint16_t (FSM_COMPACT_BID=OFF)")
+endif()
 
-set(GLOG_INCLUDE_DIRS ${CONDA_PREFIX}/include/glogs/)
-set(GFLAGS_INCLUDE_DIRS ${CONDA_PREFIX}/include/gflags/)
-
-link_directories(${CONDA_PREFIX}/lib)
+if(DEFINED ENV{CONDA_PREFIX} AND NOT "$ENV{CONDA_PREFIX}" STREQUAL "")
+    set(CONDA_PREFIX $ENV{CONDA_PREFIX})
+    message(STATUS "Conda prefix: ${CONDA_PREFIX}")
+    include_directories(${CONDA_PREFIX}/include)
+    link_directories(${CONDA_PREFIX}/lib)
+endif()
 
 find_package(Threads REQUIRED)
 find_package(glog REQUIRED)
 find_package(gflags REQUIRED)
-find_package(Boost REQUIRED)
+find_package(OpenMP REQUIRED)
 
-include_directories(
-    ${GLOG_INCLUDE_DIRS}
-    ${GFLAGS_INCLUDE_DIRS}
-    ${Boost_INCLUDE_DIRS}
-)
-message(STATUS "Glog include dirs: ${GLOG_INCLUDE_DIRS}")
-message(STATUS "Gflags include dirs: ${GFLAGS_INCLUDE_DIRS}")
-message(STATUS "Boost include dirs: ${Boost_INCLUDE_DIRS}")
-
-# SET a default build type if none was specified
-if(NOT CMAKE_BUILD_TYPE)
-  message(STATUS "Setting build type to 'Release' as none was specified.")
-  set(CMAKE_BUILD_TYPE Release CACHE STRING "Choose the type of build." FORCE)
-  # SET the possible values of build type for cmake-gui
+if(TARGET glog::glog)
+    set(GLOG_TARGET glog::glog)
+else()
+    set(GLOG_TARGET glog)
 endif()
 
+if(TARGET gflags::gflags)
+    set(GFLAGS_TARGET gflags::gflags)
+else()
+    set(GFLAGS_TARGET gflags)
+endif()
+
+# Set a default build type if none was specified
+if(NOT CMAKE_BUILD_TYPE)
+    message(STATUS "Setting build type to 'Release' as none was specified.")
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Choose the type of build." FORCE)
+endif()
 set_property(CACHE CMAKE_BUILD_TYPE PROPERTY STRINGS "Release" "Debug")
 
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -g ")
-set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_EXE_LINK_FLAGS_RELEASE} -Ofast -DNDEBUG ")
-# 
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -g")
+set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -Ofast -DNDEBUG")
 
-FIND_PACKAGE(OpenMP REQUIRED)
-INCLUDE_DIRECTORIES(${OpenMP_CXX_INCLUDE_DIRS})
-
-# CMake will automatically detect the depending .hpp of the corresponding .cpp 
-# and add them to the building phase 
-add_executable (
+add_executable(
     main
     src/main.cpp
     src/graph.cpp
@@ -62,20 +65,25 @@ add_executable (
     src/hybridbl_partitioner.cpp
     src/hybrid_partitioner.cpp
     src/vertex2edgepart.cpp
-    # src/edgelist2adjlist.hpp
-    # src/test.cpp
     src/conversions.cpp
 )
 
+target_link_libraries(
+    main
+    ${GFLAGS_TARGET}
+    ${GLOG_TARGET}
+    OpenMP::OpenMP_CXX
+    Threads::Threads
+)
 
-add_executable (
+add_executable(
     get_stat
     src/get_stat.cpp
 )
 
 target_link_libraries(
-    main 
-    gflags
-    glog 
-    OpenMP::OpenMP_CXX
+    get_stat
+    ${GFLAGS_TARGET}
+    ${GLOG_TARGET}
+    Threads::Threads
 )

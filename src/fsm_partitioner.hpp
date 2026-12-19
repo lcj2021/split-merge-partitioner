@@ -21,8 +21,8 @@ private:
 
     std::string basefilename;
 
-    eid_t assigned_edges;
-    bid_t k;
+    eid_t assigned_edges = 0;
+    bid_t k = 1;
 
     using AdjListEPartitioner<adj_with_bid_t>::total_time;
     using AdjListEPartitioner<adj_with_bid_t>::partition_time;
@@ -63,12 +63,13 @@ private:
             if (degrees[from] > mem_graph.high_degree_threshold) continue;
             for (vid_t i = 0; i < degrees[from]; ++i) {
                 auto& to = mem_graph.neighbors[offset + i];
-                auto& edge_bucket = reinterpret_cast<bid_t&>(to.bid);
+                bid_t edge_bucket = to.bid;
                 if (edge_bucket == kInvalidBid) {
                     continue;
                 }
                 ++num_adjlist_edges;
                 edge_handler(edge_bucket, from, to.vid);
+                to.bid = edge_bucket;
             }
             offset += degrees[from];
         }

@@ -1,0 +1,176 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-smoke-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake g++ libgoogle-glog-dev libgflags-dev
+
+      - name: Configure and build (Release, uint16 bid_t)
+        run: |
+          cmake -B build-rel -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-rel -j$(nproc)
+
+      - name: Configure and build (Release, compact uint8 bid_t)
+        run: |
+          cmake -B build-compact -DCMAKE_BUILD_TYPE=Release -DFSM_COMPACT_BID=ON
+          cmake --build build-compact -j$(nproc)
+
+      - name: Configure and build (Debug)
+        run: |
+          cmake -B build-dbg -DCMAKE_BUILD_TYPE=Debug
+          cmake --build build-dbg -j$(nproc)
+
+      - name: Smoke test partitioners and verify complete buffered output
+        run: |
+          set -euo pipefail
+          WORKDIR=$(mktemp -d)
+          GRAPH="$WORKDIR/synth.txt"
+
+          # Build a deterministic connected graph (80 vertices, 400 unique edges + comments/blank/self-loop)
+          python3 - "$GRAPH" << 'PY'
+          import sys
+          out_path = sys.argv[1]
+          n = 80
+          edges = set()
+          # Connected ring
+          for i in range(n):
+              u, v = i, (i + 1) % n
+              if u > v:
+                  u, v = v, u
+              edges.add((u, v))
+          # Multi-hop chords & hubs so high/low degree vertices both exist
+          for i in range(n):
+              for step in (2, 3, 7, 13):
+                  u, v = i, (i + step) % n
+                  if u != v:
+                      if u > v:
+                          u, v = v, u
+                      edges.add((u, v))
+          for hub in (0, 1, 2):
+              for v in range(n):
+                  if v != hub:
+                      a, b = (hub, v) if hub < v else (v, hub)
+                      edges.add((a, b))
+
+          with open(out_path, "w") as f:
+              f.write("# synthetic test graph\n")
+              f.write("% comment line\n")
+              f.write("0 0\n")  # self-loop (should be skipped)
+              for u, v in sorted(edges):
+                  f.write(f"{u}\t{v}\n")
+          print(f"Generated {n} vertices, {len(edges)} edges")
+          PY
+
+          EXPECTED_V=80
+          EXPECTED_E=$(grep -Ev '^(#|%|$)' "$GRAPH" | awk '$1 != $2' | wc -l)
+          echo "Expected vertices=$EXPECTED_V, edges=$EXPECTED_E"
+
+          check_lines() {
+            local file="$1"
+            local expected="$2"
+            local actual
+            actual=$(wc -l < "$file")
+            if [ "$actual" -ne "$expected" ]; then
+              echo "FAIL: $file has $actual lines, expected $expected"
+              exit 1
+            fi
+            echo "OK: $(basename "$file") -> $actual lines"
+          }
+
+          check_multifile_lines() {
+            local prefix="$1"
+            local p="$2"
+            local expected="$3"
+            local total=0
+            for b in $(seq 0 $((p - 1))); do
+              local f="${prefix}.part${b}"
+              local c
+              c=$(wc -l < "$f")
+              total=$((total + c))
+            done
+            if [ "$total" -ne "$expected" ]; then
+              echo "FAIL: ${prefix}.part* sum=$total lines, expected $expected"
+              exit 1
+            fi
+            echo "OK: $(basename "$prefix").part* -> $total lines"
+          }
+
+          for BIN in ./build-rel/main ./build-compact/main; do
+            echo "=== Testing $BIN ==="
+            rm -f "${GRAPH}".edgepart.* "${GRAPH}".vertexpart.*
+
+            # Edge partitioners (onefile)
+            $BIN -p 4 -method ne -filename "$GRAPH" -write onefile
+            check_lines "${GRAPH}.edgepart.ne.4" "$EXPECTED_E"
+
+            $BIN -p 4 -method hep -hdf 2 -filename "$GRAPH" -write onefile
+            check_lines "${GRAPH}.edgepart.hep_hdf_2.4" "$EXPECTED_E"
+
+            $BIN -p 4 -k 2 -method fsm_ne -filename "$GRAPH" -write onefile
+            check_lines "${GRAPH}.edgepart.fsm_ne_k_2.4" "$EXPECTED_E"
+
+            $BIN -p 4 -k 2 -method fsm_ne -fastmerge true -filename "$GRAPH" -write onefile
+            check_lines "${GRAPH}.edgepart.fsm_ne_k_2.4" "$EXPECTED_E"
+
+            $BIN -p 4 -k 2 -method fsm_hep -hdf 2 -filename "$GRAPH" -write onefile
+            check_lines "${GRAPH}.edgepart.fsm_hep_k_2.4" "$EXPECTED_E"
+
+            $BIN -p 4 -method hdrf -filename "$GRAPH" -write onefile
+            check_lines "${GRAPH}.edgepart.hdrf.4" "$EXPECTED_E"
+
+            $BIN -p 4 -method dbh -filename "$GRAPH" -write onefile
+            check_lines "${GRAPH}.edgepart.dbh.4" "$EXPECTED_E"
+
+            $BIN -p 4 -method rand -filename "$GRAPH" -write onefile
+            check_lines "${GRAPH}.edgepart.rand.4" "$EXPECTED_E"
+
+            $BIN -p 4 -method hybrid -filename "$GRAPH" -write onefile
+            check_lines "${GRAPH}.edgepart.hybrid.4" "$EXPECTED_E"
+
+            $BIN -p 4 -method hybridbl -filename "$GRAPH" -write onefile
+            check_lines "${GRAPH}.edgepart.hybridbl.4" "$EXPECTED_E"
+
+            # Edge partitioners (multifile)
+            $BIN -p 4 -method ne -filename "$GRAPH" -write multifile
+            check_multifile_lines "${GRAPH}.edgepart.ne.4" 4 "$EXPECTED_E"
+
+            $BIN -p 4 -method hep -hdf 2 -filename "$GRAPH" -write multifile
+            check_multifile_lines "${GRAPH}.edgepart.hep_hdf_2.4" 4 "$EXPECTED_E"
+
+            $BIN -p 4 -k 2 -method fsm_ne -filename "$GRAPH" -write multifile
+            check_multifile_lines "${GRAPH}.edgepart.fsm_ne_k_2.4" 4 "$EXPECTED_E"
+
+            $BIN -p 4 -k 2 -method fsm_hep -hdf 2 -filename "$GRAPH" -write multifile
+            check_multifile_lines "${GRAPH}.edgepart.fsm_hep_k_2.4" 4 "$EXPECTED_E"
+
+            $BIN -p 4 -method dbh -filename "$GRAPH" -write multifile
+            check_multifile_lines "${GRAPH}.edgepart.dbh.4" 4 "$EXPECTED_E"
+
+            # Vertex partitioners + e2a + v2e
+            $BIN -p 4 -method fennel -filename "$GRAPH" -write onefile
+            check_lines "${GRAPH}.vertexpart.fennel.4" "$EXPECTED_V"
+
+            $BIN -p 4 -method bpart -filename "$GRAPH" -write onefile
+            check_lines "${GRAPH}.vertexpart.bpart.4" "$EXPECTED_V"
+
+            $BIN -p 4 -method e2a -filename "$GRAPH"
+            test -s "${GRAPH}.adjlist"
+
+            $BIN -p 4 -method v2e_fennel -filename "$GRAPH" -write onefile
+            check_lines "${GRAPH}.edgepart.fennel.4" "$EXPECTED_E"
+          done
+
+          # Verify get_stat on onefile output
+          ./build-rel/get_stat "${GRAPH}.edgepart.ne.4" 4
