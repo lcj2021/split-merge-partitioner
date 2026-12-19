@@ -130,6 +130,18 @@ jobs:
             $BIN -p 4 -method hdrf -filename "$GRAPH" -write onefile
             check_lines "${GRAPH}.edgepart.hdrf.4" "$EXPECTED_E"
 
+            $BIN -p 4 -method ebv -filename "$GRAPH" -write onefile
+            check_lines "${GRAPH}.edgepart.ebv.4" "$EXPECTED_E"
+
+            $BIN -p 4 -k 2 -method fsm_hdrf -filename "$GRAPH" -write onefile
+            check_lines "${GRAPH}.edgepart.fsm_hdrf_k_2.4" "$EXPECTED_E"
+
+            $BIN -p 4 -k 2 -method fsm_dbh -filename "$GRAPH" -write onefile
+            check_lines "${GRAPH}.edgepart.fsm_dbh_k_2.4" "$EXPECTED_E"
+
+            $BIN -p 4 -k 2 -method fsm_ebv -filename "$GRAPH" -write onefile
+            check_lines "${GRAPH}.edgepart.fsm_ebv_k_2.4" "$EXPECTED_E"
+
             $BIN -p 4 -method dbh -filename "$GRAPH" -write onefile
             check_lines "${GRAPH}.edgepart.dbh.4" "$EXPECTED_E"
 
