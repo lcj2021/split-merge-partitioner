@@ -53,6 +53,8 @@ add_executable(
     src/graph.cpp
     src/ne_graph.cpp
     src/hep_graph.cpp
+    src/csr_graph.cpp
+    src/merger.cpp
     src/fsm_partitioner.cpp
     src/ne_partitioner.cpp
     src/hep_partitioner.cpp
