@@ -178,10 +178,30 @@ jobs:
             check_lines "${GRAPH}.vertexpart.bpart.4" "$EXPECTED_V"
 
             $BIN -p 4 -method e2a -filename "$GRAPH"
-            test -s "${GRAPH}.adjlist"
+            check_lines "${GRAPH}.adjlist" $((EXPECTED_V + 1))
 
             $BIN -p 4 -method v2e_fennel -filename "$GRAPH" -write onefile
             check_lines "${GRAPH}.edgepart.fennel.4" "$EXPECTED_E"
+
+            $BIN -p 4 -method v2e_bpart -filename "$GRAPH" -write onefile
+            check_lines "${GRAPH}.edgepart.bpart.4" "$EXPECTED_E"
+
+            # Verify Vertex2EdgePart adjlist fallback path (no .binedgelist)
+            ADJ_ONLY="$WORKDIR/adj_only.txt"
+            cp "${GRAPH}.adjlist" "${ADJ_ONLY}.adjlist"
+            cp "${GRAPH}.vertexpart.fennel.4" "${ADJ_ONLY}.vertexpart.fennel.4"
+            $BIN -p 4 -method v2e_fennel -filename "$ADJ_ONLY" -write onefile
+            check_lines "${ADJ_ONLY}.edgepart.fennel.4" "$EXPECTED_E"
+
+            # Verify Vertex2EdgePart with k > 1 (precise and fast merge)
+            $BIN -p 8 -method fennel -filename "$GRAPH" -write onefile
+            check_lines "${GRAPH}.vertexpart.fennel.8" "$EXPECTED_V"
+
+            $BIN -p 4 -k 2 -method v2e_fennel -filename "$GRAPH" -write onefile
+            check_lines "${GRAPH}.edgepart.fsm_fennel_k_2.4" "$EXPECTED_E"
+
+            $BIN -p 4 -k 2 -fastmerge true -method v2e_fennel -filename "$GRAPH" -write onefile
+            check_lines "${GRAPH}.edgepart.fsm_fennel_k_2.4" "$EXPECTED_E"
           done
 
           # Verify get_stat on onefile output

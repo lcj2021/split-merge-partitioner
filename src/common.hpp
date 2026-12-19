@@ -16,19 +16,6 @@
 #define GLOG_USE_GLOG_EXPORT
 #include <glog/logging.h>
 
-DECLARE_int32(p);
-DECLARE_int32(k);
-DECLARE_string(filename);
-DECLARE_string(filetype);
-DECLARE_string(method);
-DECLARE_string(write);
-
-DECLARE_double(hdf);
-DECLARE_double(lambda);
-DECLARE_bool(write_low_degree_edgelist);
-DECLARE_bool(extended_metrics);
-DECLARE_bool(hybrid_NE);
-
 using vid_t = uint32_t;
 using eid_t = uint64_t;
 #ifdef FSM_USE_UINT8_BID

@@ -22,7 +22,6 @@ public:
     eid_t num_edges = 0;
     bid_t num_partitions = 0;
 
-    PartitionerBase() = default;
     explicit PartitionerBase(PartitionConfig cfg) : config(std::move(cfg)) {}
     virtual ~PartitionerBase() = default;
 
@@ -45,7 +44,6 @@ public:
     std::vector<vid_t> degrees;
     std::vector<bid_t> edgelist2bucket;
 
-    EdgePartitioner() = default;
     explicit EdgePartitioner(PartitionConfig cfg) : PartitionerBase(std::move(cfg)) {}
     ~EdgePartitioner() override = default;
 
@@ -72,23 +70,24 @@ class VertexPartitioner : public PartitionerBase
 public:
     std::vector<eid_t> occupied;
     std::vector<dense_bitset> is_boundarys;
-    std::vector<edge_t> edges;
     std::vector<vid_t> degrees;
     std::vector<bid_t> vertex2bucket;
+    CsrGraph<AdjEntry> graph;
 
-    VertexPartitioner() = default;
-    explicit VertexPartitioner(PartitionConfig cfg) : PartitionerBase(std::move(cfg)) {}
+    explicit VertexPartitioner(PartitionConfig cfg)
+        : PartitionerBase(std::move(cfg)),
+          writer(config, config.write_mode != "none")
+    {
+    }
     ~VertexPartitioner() override = default;
 
     void calculate_stats() override;
-};
 
-// Temporary compatibility aliases for unmigrated vertex partitioners (removed in PR 4).
-using adj_t = AdjEntry;
+protected:
+    VertexpartWriter<vid_t, bid_t> writer;
 
-template <typename TAdj>
-class AdjListVPartitioner : public VertexPartitioner
-{
+    void init_vertex_partitioner();
+    std::pair<vid_t, vid_t> overlap_partition_vertex(vid_t vid, size_t bucket_id) const;
 };
 
 #endif

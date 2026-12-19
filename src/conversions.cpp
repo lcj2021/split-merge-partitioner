@@ -145,9 +145,3 @@ void convert(const std::string &basefilename,
     }
     converter.finalize();
 }
-
-void convert(std::string basefilename, Converter *converter)
-{
-    CHECK(converter != nullptr);
-    convert(basefilename, FLAGS_filetype, *converter);
-}

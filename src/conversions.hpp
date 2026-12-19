@@ -114,6 +114,4 @@ void convert(const std::string &basefilename,
              const std::string &filetype,
              Converter &converter);
 
-void convert(std::string basefilename, Converter *converter);
-
 #endif

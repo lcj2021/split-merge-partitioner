@@ -31,7 +31,6 @@ protected:
 
 public:
     EdgepartWriterBase() = default;
-    explicit EdgepartWriterBase(const std::string & /*basefilename*/) {}
 
     virtual ~EdgepartWriterBase()
     {
@@ -79,12 +78,6 @@ public:
         open_buffered_file(edge_partitioned_name(cfg), kBufferBytes);
     }
 
-    explicit EdgepartWriterOnefile(const std::string &basefilename)
-    {
-        constexpr size_t kBufferBytes = 1 << 20; // 1 MB
-        open_buffered_file(edge_partitioned_name(basefilename), kBufferBytes);
-    }
-
     void save_edge(vertex_type from, vertex_type to, proc_type proc) override
     {
         fout_[0] << from << ' ' << to << ' ' << static_cast<new_proc_type>(proc) << '\n';
@@ -99,27 +92,18 @@ class EdgepartWriterMultifile : public EdgepartWriterBase<vertex_type, proc_type
     using EdgepartWriterBase<vertex_type, proc_type>::open_buffered_file;
     using typename EdgepartWriterBase<vertex_type, proc_type>::new_proc_type;
 
-    void init_files(const std::string &base_output_name, size_t num_parts)
+public:
+    explicit EdgepartWriterMultifile(const PartitionConfig &cfg)
     {
+        const size_t num_parts = static_cast<size_t>(cfg.p);
         const size_t buf_bytes = num_parts > 64 ? (64 << 10) : (256 << 10);
         buffers_.reserve(num_parts);
         fout_.reserve(num_parts);
 
-        const std::string prefix = base_output_name + ".part";
+        const std::string prefix = edge_partitioned_name(cfg) + ".part";
         for (size_t b = 0; b < num_parts; ++b) {
             open_buffered_file(prefix + std::to_string(b), buf_bytes);
         }
-    }
-
-public:
-    explicit EdgepartWriterMultifile(const PartitionConfig &cfg)
-    {
-        init_files(edge_partitioned_name(cfg), static_cast<size_t>(cfg.p));
-    }
-
-    explicit EdgepartWriterMultifile(const std::string &basefilename)
-    {
-        init_files(edge_partitioned_name(basefilename), static_cast<size_t>(FLAGS_p));
     }
 
     void save_edge(vertex_type from, vertex_type to, proc_type proc) override
@@ -144,41 +128,31 @@ make_edgepart_writer(const PartitionConfig &cfg)
     return nullptr;
 }
 
-/// @brief ONLY SUPPORT ONEFILE MODE
+/// @brief Vertex partition writer (only supports onefile mode).
 template <typename vertex_type, typename proc_type>
-struct VertexpartWriter
+class VertexpartWriter
 {
-    // Declared BEFORE fout so fout closes while buffer_ is still alive.
+private:
+    // Declared BEFORE fout_ so fout_ closes while buffer_ is still alive.
     std::vector<char> buffer_;
-    std::ofstream fout;
-    bool write = false;
+    std::ofstream fout_;
+    bool write_ = false;
 
     using new_proc_type =
         std::conditional_t<std::is_same_v<proc_type, uint8_t>, uint16_t, proc_type>;
 
-    void open_file(const std::string &filename)
-    {
-        constexpr size_t kBufferBytes = 1 << 20; // 1 MB
-        buffer_.resize(kBufferBytes);
-        fout.rdbuf()->pubsetbuf(buffer_.data(),
-                                static_cast<std::streamsize>(buffer_.size()));
-        fout.open(filename, std::ios_base::out | std::ios_base::trunc);
-        CHECK(fout.is_open()) << "Error opening file: " << filename;
-    }
-
+public:
     VertexpartWriter(const PartitionConfig &cfg, bool write)
-        : write(write)
+        : write_(write)
     {
-        if (write) {
-            open_file(vertex_partitioned_name(cfg));
-        }
-    }
-
-    VertexpartWriter(const std::string &basefilename, bool write)
-        : write(write)
-    {
-        if (write) {
-            open_file(vertex_partitioned_name(basefilename));
+        if (write_) {
+            constexpr size_t kBufferBytes = 1 << 20; // 1 MB
+            buffer_.resize(kBufferBytes);
+            fout_.rdbuf()->pubsetbuf(buffer_.data(),
+                                     static_cast<std::streamsize>(buffer_.size()));
+            const std::string filename = vertex_partitioned_name(cfg);
+            fout_.open(filename, std::ios_base::out | std::ios_base::trunc);
+            CHECK(fout_.is_open()) << "Error opening file: " << filename;
         }
     }
 
@@ -192,25 +166,25 @@ struct VertexpartWriter
 
     void save_vertex(vertex_type /*vid*/, proc_type proc)
     {
-        if (write) {
-            fout << static_cast<new_proc_type>(proc) << '\n';
+        if (write_) {
+            fout_ << static_cast<new_proc_type>(proc) << '\n';
         }
     }
 
     void flush()
     {
-        if (write && fout.is_open()) {
-            fout.flush();
-            CHECK(!fout.fail()) << "Failed to flush vertex partition output file";
+        if (write_ && fout_.is_open()) {
+            fout_.flush();
+            CHECK(!fout_.fail()) << "Failed to flush vertex partition output file";
         }
     }
 
     void close()
     {
-        if (write && fout.is_open()) {
-            fout.flush();
-            CHECK(!fout.fail()) << "Failed to write vertex partition output file";
-            fout.close();
+        if (write_ && fout_.is_open()) {
+            fout_.flush();
+            CHECK(!fout_.fail()) << "Failed to write vertex partition output file";
+            fout_.close();
         }
     }
 };

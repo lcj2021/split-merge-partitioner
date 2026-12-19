@@ -50,9 +50,9 @@ set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -Ofast -DNDEBUG")
 add_executable(
     main
     src/main.cpp
-    src/graph.cpp
-    src/ne_graph.cpp
+    src/conversions.cpp
     src/csr_graph.cpp
+    src/ne_graph.cpp
     src/merger.cpp
     src/partitioner.cpp
     src/fsm_partitioner.cpp
@@ -67,7 +67,7 @@ add_executable(
     src/hybridbl_partitioner.cpp
     src/hybrid_partitioner.cpp
     src/vertex2edgepart.cpp
-    src/conversions.cpp
+    src/edgelist2adjlist.cpp
 )
 
 target_link_libraries(
